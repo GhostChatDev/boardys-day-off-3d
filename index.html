@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>CRATE CLASH: SECTOR 7 — Fan-Made 3v3 Fighting Game</title>
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
+      <canvas id="fight-canvas" aria-label="Crate Clash Sector 7 3D Fight Arena"></canvas>
+
+      <!-- Neon warehouse wall sign subtly anchored in the 3/4 arena background -->
+      <div id="arena-sign" class="arena-sign hidden" aria-hidden="true">
+        <span>SHIPPING WAREHOUSE</span>
+        <small>// SECTOR 7</small>
+      </div>
+
+      <!-- TITLE SCREEN -->
+      <section id="screen-title" class="overlay-screen title-screen" aria-label="Title Screen">
+        <div class="title-card">
+          <div class="arcade-chip">3V3 ARCADE TEAM FIGHTER</div>
+          <h1 class="game-logo">CRATE CLASH<span>SECTOR 7</span></h1>
+          <p class="fan-notice" data-fan-notice>FAN-MADE ARCADE FIGHTER — NOT AN OFFICIAL GAME</p>
+          <p class="title-sub">
+            Three box-head fighters per team. Light, Heavy &amp; Special moves. 4-frame hitstop, heavy smear, and contact sparks in WebGL2.
+          </p>
+          <div class="title-actions">
+            <button id="btn-title-start" class="btn-primary" type="button">ENTER CHARACTER SELECT</button>
+            <button id="btn-title-quick" class="btn-secondary" type="button">QUICK 3V3 MATCH</button>
+          </div>
+          <div class="title-meta">
+            <span>BEST SCORE: <strong id="title-best-score" class="num">0</strong></span>
+            <span>CONTROLS: A/D MOVE · W JUMP · J/K/L ATTACK · Q SWITCH</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- CHARACTER SELECT SCREEN (Photo 2 Arcade Layout) -->
+      <section id="screen-select" class="overlay-screen select-screen hidden" aria-label="Character Select">
+        <header class="arcade-top-bar">
+          <div class="top-left-meta">
+            <span class="p1-tag">P1 START</span>
+            <span class="badge-arcade">SECTOR 7<br />ARCADE</span>
+          </div>
+          <div class="top-meters">
+            <div class="top-labels">
+              <span>SCORE <strong id="select-score" class="num">0</strong></span>
+              <span>3V3 TEAM</span>
+              <span class="time-pill">TIME <strong class="num">98</strong></span>
+            </div>
+            <div class="top-gold-bars">
+              <div class="gold-bar left"></div>
+              <div class="gold-bar right"></div>
+            </div>
+          </div>
+          <div class="top-right-meta">
+            <span class="credit-tag">CREDIT 01</span>
+          </div>
+        </header>
+
+        <div class="select-header">
+          <h2 class="select-heading">SELECT YOUR FIGHTER</h2>
+          <p class="fan-notice compact" data-fan-notice>FAN-MADE ARCADE FIGHTER — NOT AN OFFICIAL GAME</p>
+        </div>
+
+        <div class="select-stage">
+          <div class="team-panel p1-panel">
+            <h3>TEAM 1 (PICK 3)</h3>
+            <div id="p1-team-slots" class="team-slots"></div>
+          </div>
+
+          <div class="spotlight-podium">
+            <canvas id="spotlight-canvas" width="220" height="220" aria-label="Selected fighter preview"></canvas>
+            <div id="spotlight-name" class="spotlight-name">KRAFT</div>
+            <div id="spotlight-title" class="spotlight-title">SUITED PARCEL BRAWLER</div>
+            <div class="podium-base"></div>
+          </div>
+
+          <div class="team-panel p2-panel">
+            <h3>TEAM 2 RIVALS</h3>
+            <div id="p2-team-slots" class="team-slots"></div>
+          </div>
+        </div>
+
+        <div id="roster-grid" class="roster-grid" role="listbox" aria-label="Fighter Roster"></div>
+
+        <footer class="select-footer">
+          <button id="btn-select-back" class="btn-secondary" type="button">TITLE</button>
+          <button id="btn-start-match" class="btn-primary" type="button">START FIGHT</button>
+        </footer>
+      </section>
+
+      <!-- FIGHT HUD (Photo 1 & Photo 4 Layout) -->
+      <section id="screen-fight-hud" class="fight-hud hidden" aria-label="Fight HUD">
+        <header class="hud-top">
+          <!-- Player 1 Side -->
+          <div class="hud-fighter p1">
+            <div class="portrait-frame">
+              <canvas id="hud-p1-portrait" width="64" height="64"></canvas>
+            </div>
+            <div class="meter-stack">
+              <div class="meter-meta">
+                <span id="hud-p1-name" class="fighter-name">KRAFT</span>
+                <span class="score-readout">SCORE: <strong id="hud-p1-score" class="num">0</strong></span>
+              </div>
+              <div class="hp-bevel">
+                <div id="hud-p1-hp-lag" class="hp-lag"></div>
+                <div id="hud-p1-hp" class="hp-fill"></div>
+              </div>
+              <div class="team-pips" id="hud-p1-pips" aria-label="Team 1 remaining fighters"></div>
+            </div>
+          </div>
+
+          <!-- Center Timer & KO Badge -->
+          <div class="hud-center">
+            <div class="timer-label">TIME</div>
+            <div id="hud-timer" class="timer-value num">99</div>
+            <div class="hud-utility-btns">
+              <button id="btn-pause" class="btn-icon" type="button" aria-label="Pause">PAUSE</button>
+              <button id="btn-mute" class="btn-icon" type="button" aria-label="Toggle Sound">SFX</button>
+            </div>
+          </div>
+
+          <!-- Player 2 Side -->
+          <div class="hud-fighter p2">
+            <div class="meter-stack">
+              <div class="meter-meta">
+                <span class="score-readout">CPU 3V3</span>
+                <span id="hud-p2-name" class="fighter-name">VOLT-PACK</span>
+              </div>
+              <div class="hp-bevel">
+                <div id="hud-p2-hp-lag" class="hp-lag"></div>
+                <div id="hud-p2-hp" class="hp-fill"></div>
+              </div>
+              <div class="team-pips" id="hud-p2-pips" aria-label="Team 2 remaining fighters"></div>
+            </div>
+            <div class="portrait-frame">
+              <canvas id="hud-p2-portrait" width="64" height="64"></canvas>
+            </div>
+          </div>
+        </header>
+
+        <!-- Dynamic Move Callout / KO Banner -->
+        <div id="hud-callout" class="hud-callout hidden" aria-live="polite"></div>
+        <div id="hud-ko-banner" class="ko-banner hidden" aria-live="assertive">KO!</div>
+
+        <!-- Bottom Super Gauges + Controls -->
+        <footer class="hud-bottom">
+          <div class="super-row">
+            <div class="super-box">
+              <span class="super-label">SUPER GAUGE</span>
+              <div class="super-track"><div id="hud-p1-super" class="super-fill p1"></div></div>
+            </div>
+            <div class="super-box right">
+              <span class="super-label">SUPER GAUGE</span>
+              <div class="super-track"><div id="hud-p2-super" class="super-fill p2"></div></div>
+            </div>
+          </div>
+
+          <div class="controls-bar" role="group" aria-label="Fighter Controls">
+            <div class="dpad-group">
+              <button class="ctrl-btn" data-hold="left" type="button" aria-label="Move Left">◀</button>
+              <button class="ctrl-btn" data-hold="right" type="button" aria-label="Move Right">▶</button>
+              <button class="ctrl-btn" data-tap="jump" type="button" aria-label="Jump">JUMP</button>
+            </div>
+            <div class="action-group">
+              <button class="ctrl-btn atk-light" data-tap="light" type="button">LIGHT</button>
+              <button class="ctrl-btn atk-heavy" data-tap="heavy" type="button">HEAVY</button>
+              <button class="ctrl-btn atk-special" data-tap="special" type="button">SPECIAL</button>
+              <button class="ctrl-btn atk-switch" data-tap="switch" type="button">SWITCH</button>
+            </div>
+          </div>
+        </footer>
+      </section>
+
+      <!-- PAUSE MODAL -->
+      <section id="modal-pause" class="modal-backdrop hidden" aria-label="Paused">
+        <div class="modal-card">
+          <h2>MATCH PAUSED</h2>
+          <p class="fan-notice compact">FAN-MADE ARCADE FIGHTER — NOT AN OFFICIAL GAME</p>
+          <div class="modal-actions">
+            <button id="btn-resume" class="btn-primary" type="button">RESUME</button>
+            <button id="btn-pause-restart" class="btn-secondary" type="button">RESTART TO SELECT</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- MATCH OVER / WINNER DECLARATION MODAL -->
+      <section id="modal-gameover" class="modal-backdrop hidden" aria-label="Match Result">
+        <div class="modal-card winner-card">
+          <div class="winner-kicker">MATCH COMPLETE</div>
+          <h2 id="winner-declaration" class="winner-title">TEAM 1 WINS!</h2>
+          <p id="winner-summary" class="winner-summary">All 3 opposing fighters knocked out.</p>
+          <div class="winner-stats">
+            <div><span>FINAL SCORE</span><strong id="final-score" class="num">0</strong></div>
+            <div><span>BEST SCORE</span><strong id="final-best" class="num">0</strong></div>
+          </div>
+          <div class="modal-actions">
+            <button id="btn-restart" class="btn-primary" type="button">RESTART</button>
+            <button id="btn-rematch" class="btn-secondary" type="button">INSTANT REMATCH</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

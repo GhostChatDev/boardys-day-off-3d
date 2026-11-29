@@ -1,340 +1,276 @@
-import { ROSTER, SPRITE_BUDGET } from '../data/moves.js';
+// 36-sprite atlas generator: 3 archetypes x 3 moves x 4 frames = 36 sprites total.
+// Every sprite is drawn on pure magenta (#FF00FF) and cut to alpha=0 in code via getImageData.
 
-// Strict 36-sprite budget generator:
-// 3 archetypes x 3 moves x 4 frames = 36 sprites.
-// Every sprite is painted onto flat pure magenta (#FF00FF), then cut to alpha
-// transparency in code via canvas getImageData (magenta chroma key removal).
+export const ATLAS_COLS = 12; // 3 moves x 4 frames per row
+export const ATLAS_ROWS = 3;  // 3 archetypes: shoto, striker, heavy
+export const CELL_W = 128;
+export const CELL_H = 128;
+export const SPRITE_COUNT = ATLAS_COLS * ATLAS_ROWS; // 36 strictly
 
-const MAGENTA_R = 255;
-const MAGENTA_G = 0;
-const MAGENTA_B = 255;
+const ARCHETYPES = ['shoto', 'striker', 'heavy'];
+const MOVES = ['light', 'heavy', 'special'];
 
-export function stripMagentaToAlpha(canvas) {
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-  const d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const dr = Math.abs(d[i] - MAGENTA_R);
-    const dg = Math.abs(d[i + 1] - MAGENTA_G);
-    const db = Math.abs(d[i + 2] - MAGENTA_B);
-    if (dr < 24 && dg < 24 && db < 24) {
-      d[i + 3] = 0;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  return canvas;
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.fill();
+  ctx.stroke();
 }
 
-function drawBoxHeadCharacter(ctx, { archetype, move, frame, w, h }) {
-  // Fill pure flat magenta backdrop first
-  ctx.fillStyle = '#FF00FF';
-  ctx.fillRect(0, 0, w, h);
-
+function drawLimb(ctx, x1, y1, x2, y2, width, color) {
   ctx.save();
-  ctx.translate(w * 0.48, h * 0.92);
+  ctx.lineCap = 'round';
+  ctx.lineWidth = width + 5;
+  ctx.strokeStyle = '#11161F';
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
 
-  // Neutral grayscale + warm kraft base so WebGL2 tints cleanly per fighter palette
-  const bodyColor = archetype === 'heavy' ? '#4C5C6E' : archetype === 'striker' ? '#B93434' : '#263250';
-  const boxColor = archetype === 'heavy' ? '#92A2B4' : archetype === 'striker' ? '#DDA56D' : '#CC9257';
-  const boxShade = archetype === 'heavy' ? '#617082' : archetype === 'striker' ? '#A46F3F' : '#966332';
-  const accentColor = archetype === 'heavy' ? '#F5A623' : archetype === 'striker' ? '#FFE14D' : '#D93030';
-  const ink = '#0B0E14';
+  ctx.lineWidth = width;
+  ctx.strokeStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  ctx.restore();
+}
 
-  // Pose parameters by move + 4-frame progression
-  let lean = 0.08;
-  let torsoY = -108;
-  let punchExtend = 0;
-  let kickExtend = 0;
-  let uppercut = 0;
-  let parcelBlast = 0;
+function drawBoxHead(ctx, cx, cy, arch, tilt) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(tilt);
+
+  const w = arch === 'heavy' ? 36 : 30;
+  const h = arch === 'heavy' ? 32 : 28;
+  // Base neutral cardboard/steel tone (tinted per fighter in WebGL2 shader)
+  ctx.fillStyle = arch === 'heavy' ? '#B9C4D0' : arch === 'striker' ? '#DFB382' : '#D49E66';
+  ctx.strokeStyle = '#11161F';
+  ctx.lineWidth = 3.2;
+  drawRoundedRect(ctx, -w / 2, -h / 2, w, h, 3);
+
+  // Side flap & shading for 3/4 cardboard depth
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.fillRect(-w / 2 + 2, -h / 2 + 2, 7, h - 4);
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(-w / 2 + 10, -h / 2 + 2, w - 12, 5);
+
+  // Iconic minimal face markings (original box-head variants)
+  ctx.strokeStyle = '#14181F';
+  ctx.fillStyle = '#14181F';
+  if (arch === 'shoto') {
+    // Determined arcade box visor & angled brow
+    ctx.fillRect(-4, -5, 4, 4);
+    ctx.fillRect(6, -5, 4, 4);
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-4, 5);
+    ctx.quadraticCurveTo(3, 9, 10, 4);
+    ctx.stroke();
+  } else if (arch === 'striker') {
+    // Glowing courier visor slit + caution stripe band
+    ctx.fillStyle = '#222A38';
+    ctx.fillRect(-7, -7, 20, 9);
+    ctx.fillStyle = '#FFF078';
+    ctx.fillRect(-4, -4, 14, 3);
+    ctx.fillStyle = '#14181F';
+    ctx.fillRect(-w / 2 + 2, h / 2 - 6, w - 4, 3);
+  } else {
+    // Heavy cargo grate helmet (Photo 2 dockworker silhouette)
+    ctx.fillStyle = '#1E2530';
+    ctx.fillRect(-6, -7, 20, 14);
+    ctx.fillStyle = '#FFD65A';
+    for (let i = -3; i <= 9; i += 4) {
+      ctx.fillRect(i, -4, 2.2, 8);
+    }
+  }
+  ctx.restore();
+}
+
+function getPose(arch, move, frame) {
+  // Returns joint offsets relative to cell center (64, 98) facing RIGHT.
+  const base = {
+    bodyX: 60, bodyY: 66, lean: 0.08, headTilt: 0.03,
+    lFootX: 46, lFootY: 114, rFootX: 76, rFootY: 114,
+    bHandX: 48, bHandY: 64, fHandX: 80, fHandY: 60,
+    aura: null, kickHigh: false,
+  };
 
   if (move === 'light') {
-    const ext = [0.2, 1.0, 0.72, 0.25][frame];
-    punchExtend = ext;
-    lean = 0.14 * ext;
-  } else if (move === 'heavy') {
-    const ext = [0.15, 1.0, 0.85, 0.2][frame];
-    if (archetype === 'striker') {
-      kickExtend = ext;
-      lean = -0.25 * ext;
-    } else {
-      uppercut = ext;
-      lean = 0.22 * ext;
-      torsoY = -108 - ext * 16;
+    if (frame === 0) return { ...base, lean: 0.06, fHandX: 78, fHandY: 60 };
+    if (frame === 1) {
+      if (arch === 'striker') {
+        return { ...base, bodyX: 64, lean: -0.18, lFootX: 54, lFootY: 114, rFootX: 112, rFootY: 74, fHandX: 82, fHandY: 68, kickHigh: true, aura: 'spark' };
+      }
+      return { ...base, bodyX: 66, lean: 0.22, fHandX: 110, fHandY: 56, bHandX: 46, bHandY: 68, aura: 'jab' };
     }
-  } else if (move === 'special') {
-    const ext = [0.2, 1.0, 0.9, 0.3][frame];
-    parcelBlast = ext;
-    lean = 0.26 * ext;
+    if (frame === 2) return { ...base, bodyX: 63, lean: 0.14, fHandX: 98, fHandY: 59 };
+    return { ...base, bodyX: 58, lean: 0.04, fHandX: 74, fHandY: 63 };
   }
 
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = ink;
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-
-  // Back leg
-  ctx.fillStyle = '#181E2C';
-  ctx.beginPath();
-  ctx.moveTo(-16, -54);
-  ctx.lineTo(-42 - lean * 30, -8);
-  ctx.lineTo(-22 - lean * 20, -4);
-  ctx.lineTo(-2, -50);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Front leg (or rapid kick extension matching Photo 4)
-  ctx.beginPath();
-  if (kickExtend > 0.2) {
-    ctx.moveTo(8, -56);
-    ctx.lineTo(30 + kickExtend * 72, -72 - kickExtend * 14);
-    ctx.lineTo(26 + kickExtend * 70, -52 - kickExtend * 10);
-    ctx.lineTo(4, -40);
-  } else {
-    ctx.moveTo(4, -54);
-    ctx.lineTo(28 + lean * 24, -6);
-    ctx.lineTo(46 + lean * 20, -4);
-    ctx.lineTo(22, -52);
-  }
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-
-  // Shoes
-  ctx.fillStyle = archetype === 'striker' ? '#C92A2A' : '#3C281E';
-  ctx.fillRect(-46 - lean * 24, -12, 26, 12);
-  ctx.strokeRect(-46 - lean * 24, -12, 26, 12);
-  if (kickExtend <= 0.2) {
-    ctx.fillRect(24 + lean * 20, -12, 28, 12);
-    ctx.strokeRect(24 + lean * 20, -12, 28, 12);
+  if (move === 'heavy') {
+    if (frame === 0) return { ...base, bodyX: 52, bodyY: 70, lean: -0.22, fHandX: 44, fHandY: 64, bHandX: 38, bHandY: 72 };
+    if (frame === 1) {
+      if (arch === 'striker') {
+        return { ...base, bodyX: 64, bodyY: 72, lean: -0.25, lFootX: 54, lFootY: 114, rFootX: 118, rFootY: 64, fHandX: 78, fHandY: 66, kickHigh: true, aura: 'fire' };
+      }
+      return { ...base, bodyX: 70, bodyY: 62, lean: 0.34, lFootX: 40, lFootY: 114, rFootX: 82, rFootY: 108, fHandX: 118, fHandY: 52, bHandX: 48, bHandY: 74, aura: 'fire' };
+    }
+    if (frame === 2) return { ...base, bodyX: 72, bodyY: 64, lean: 0.28, fHandX: 112, fHandY: 56, aura: 'fire_fade' };
+    return { ...base, bodyX: 60, bodyY: 70, lean: 0.1, fHandX: 82, fHandY: 66 };
   }
 
-  // Torso (suit / crimson courier jacket / heavy loader vest)
+  // Special move (electric uppercut / parcel surge / rapid lightning kick)
+  if (frame === 0) return { ...base, bodyX: 50, bodyY: 76, lean: -0.16, fHandX: 54, fHandY: 78, bHandX: 44, bHandY: 78, aura: 'charge' };
+  if (frame === 1) {
+    if (arch === 'striker') {
+      return { ...base, bodyX: 62, bodyY: 74, lean: -0.32, lFootX: 52, lFootY: 114, rFootX: 120, rFootY: 58, fHandX: 86, fHandY: 72, kickHigh: true, aura: 'electric' };
+    }
+    return { ...base, bodyX: 66, bodyY: 54, lean: 0.16, lFootX: 46, lFootY: 108, rFootX: 78, rFootY: 102, fHandX: 102, fHandY: 26, bHandX: 50, bHandY: 68, aura: 'electric' };
+  }
+  if (frame === 2) {
+    return { ...base, bodyX: 70, bodyY: 58, lean: 0.26, fHandX: 118, fHandY: 48, bHandX: 60, bHandY: 60, aura: 'electric' };
+  }
+  return { ...base, bodyX: 58, bodyY: 68, lean: 0.08, fHandX: 80, fHandY: 62 };
+}
+
+function drawAura(ctx, pose) {
+  if (!pose.aura) return;
   ctx.save();
-  ctx.translate(lean * 22, torsoY);
-  ctx.rotate(lean);
-
-  const torsoW = archetype === 'heavy' ? 68 : 54;
-  ctx.fillStyle = bodyColor;
-  ctx.beginPath();
-  ctx.roundRect(-torsoW * 0.5, 0, torsoW, 60, 8);
-  ctx.fill();
-  ctx.stroke();
-
-  // Shirt & tie / courier stripe
-  ctx.fillStyle = '#E8EEF5';
-  ctx.beginPath();
-  ctx.moveTo(-9, 2);
-  ctx.lineTo(9, 2);
-  ctx.lineTo(4, 34);
-  ctx.lineTo(-4, 34);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = accentColor;
-  ctx.fillRect(-3, 6, 6, 30);
-
-  // Back arm
-  ctx.fillStyle = bodyColor;
-  ctx.beginPath();
-  ctx.roundRect(-torsoW * 0.5 - 14, 8, 18, 42, 6);
-  ctx.fill();
-  ctx.stroke();
-
-  // Front attacking arm
-  ctx.save();
-  ctx.translate(torsoW * 0.35, 14);
-  const armLen = 40 + punchExtend * 58 + uppercut * 44 + parcelBlast * 46;
-  const armAngle = uppercut > 0.2 ? -0.95 * uppercut : parcelBlast > 0.2 ? -0.15 : -0.08;
-  ctx.rotate(armAngle);
-  ctx.fillStyle = bodyColor;
-  ctx.beginPath();
-  ctx.roundRect(-4, -8, armLen, 18, 7);
-  ctx.fill();
-  ctx.stroke();
-
-  // Fist
-  ctx.fillStyle = '#EAB996';
-  ctx.beginPath();
-  ctx.arc(armLen + 6, 1, 11, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Heavy flame punch / Special energy parcel effect embedded cleanly on attack peak
-  if (uppercut > 0.5 || punchExtend > 0.85) {
-    ctx.fillStyle = uppercut > 0.5 ? '#FF7A18' : '#FFD84D';
+  if (pose.aura === 'fire' || pose.aura === 'fire_fade') {
+    const alpha = pose.aura === 'fire' ? 0.92 : 0.45;
+    const grad = ctx.createRadialGradient(pose.fHandX - 4, pose.fHandY, 3, pose.fHandX - 10, pose.fHandY, 30);
+    grad.addColorStop(0, `rgba(255,250,180,${alpha})`);
+    grad.addColorStop(0.5, `rgba(255,122,24,${alpha})`);
+    grad.addColorStop(1, 'rgba(255,60,10,0)');
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(armLen + 14, 0, uppercut > 0.5 ? 24 : 14, 0, Math.PI * 2);
+    ctx.ellipse(pose.fHandX - 12, pose.fHandY, 30, 14, -0.1, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#FFF2A6';
+  } else if (pose.aura === 'electric' || pose.aura === 'charge') {
+    ctx.strokeStyle = '#7CE8FF';
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(armLen + 14, 0, uppercut > 0.5 ? 12 : 7, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  if (parcelBlast > 0.45) {
-    ctx.fillStyle = '#47C9FF';
+    const tx = pose.kickHigh ? pose.rFootX : pose.fHandX;
+    const ty = pose.kickHigh ? pose.rFootY : pose.fHandY;
+    ctx.moveTo(pose.bodyX, pose.bodyY);
+    ctx.lineTo((pose.bodyX + tx) * 0.5 - 6, (pose.bodyY + ty) * 0.5 - 10);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(71,201,255,0.45)';
     ctx.beginPath();
-    ctx.arc(armLen + 30, 0, 26, 0, Math.PI * 2);
+    ctx.arc(tx, ty, 15, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#D29B63';
-    ctx.fillRect(armLen + 14, -14, 28, 28);
-    ctx.strokeRect(armLen + 14, -14, 28, 28);
+  } else if (pose.aura === 'jab' || pose.aura === 'spark') {
+    ctx.fillStyle = 'rgba(255,235,140,0.75)';
+    ctx.beginPath();
+    ctx.arc(pose.kickHigh ? pose.rFootX : pose.fHandX, pose.kickHigh ? pose.rFootY : pose.fHandY, 10, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
+}
 
-  // Cardboard / Steel Box Head (original box-head style, Photo 1 & 3 silhouette)
-  const headW = archetype === 'heavy' ? 60 : 54;
-  const headH = 52;
-  ctx.fillStyle = boxColor;
-  ctx.beginPath();
-  ctx.rect(-headW * 0.5, -headH + 4, headW, headH);
-  ctx.fill();
-  ctx.stroke();
+function drawFighterCell(ctx, ox, oy, arch, move, frame) {
+  ctx.save();
+  ctx.translate(ox, oy);
+  const p = getPose(arch, move, frame);
 
-  // Side 3/4 shading flap
-  ctx.fillStyle = boxShade;
-  ctx.fillRect(-headW * 0.5, -headH + 4, 12, headH);
-  ctx.strokeRect(-headW * 0.5, -headH + 4, 12, headH);
+  const suit = arch === 'heavy' ? '#495F74' : arch === 'striker' ? '#D63838' : '#263458';
+  const pants = arch === 'striker' ? '#1E242E' : '#1E2942';
+  const accent = arch === 'heavy' ? '#F5A623' : arch === 'striker' ? '#FFE14D' : '#D93838';
+  const limbW = arch === 'heavy' ? 13 : 9;
 
-  // Bottom cardboard flaps
-  ctx.fillStyle = boxColor;
-  ctx.beginPath();
-  ctx.moveTo(-headW * 0.5, 4);
-  ctx.lineTo(-headW * 0.5 - 6, 12);
-  ctx.lineTo(headW * 0.5 + 6, 12);
-  ctx.lineTo(headW * 0.5, 4);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  // Back arm & back leg
+  drawLimb(ctx, p.bodyX - 4, p.bodyY + 14, p.lFootX, p.lFootY, limbW, pants);
+  drawLimb(ctx, p.bodyX - 6, p.bodyY - 4, p.bHandX, p.bHandY, limbW - 1, suit);
 
-  // Simple crisp ink eyes + expression (distinct per archetype)
-  ctx.fillStyle = ink;
-  if (archetype === 'heavy') {
-    ctx.fillRect(-6, -34, 10, 6);
-    ctx.fillRect(10, -34, 10, 6);
-    ctx.fillRect(-2, -18, 18, 5);
-  } else if (archetype === 'striker') {
-    ctx.fillRect(-4, -34, 7, 7);
-    ctx.fillRect(12, -34, 7, 7);
-    ctx.beginPath();
-    ctx.moveTo(-2, -16);
-    ctx.lineTo(18, -20);
-    ctx.stroke();
-  } else {
-    ctx.beginPath();
-    ctx.arc(0, -30, 3.8, 0, Math.PI * 2);
-    ctx.arc(16, -30, 3.8, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(8, -21, 9, 0.15 * Math.PI, 0.85 * Math.PI);
-    ctx.stroke();
-  }
-
+  // Torso
+  ctx.save();
+  ctx.translate(p.bodyX, p.bodyY);
+  ctx.rotate(p.lean);
+  const tw = arch === 'heavy' ? 32 : 24;
+  const th = arch === 'heavy' ? 36 : 32;
+  ctx.fillStyle = suit;
+  ctx.strokeStyle = '#11161F';
+  ctx.lineWidth = 3;
+  drawRoundedRect(ctx, -tw / 2, -th / 2, tw, th, 6);
+  // Tie / harness / jacket stripe accent
+  ctx.fillStyle = accent;
+  ctx.fillRect(2, -th / 2 + 4, 5, th - 10);
   ctx.restore();
+
+  // Front leg & boot
+  drawLimb(ctx, p.bodyX + 4, p.bodyY + 14, p.rFootX, p.rFootY, limbW, pants);
+  ctx.fillStyle = arch === 'striker' ? '#D63838' : '#3A281E';
+  ctx.strokeStyle = '#11161F';
+  ctx.lineWidth = 2.5;
+  drawRoundedRect(ctx, p.rFootX - 7, p.rFootY - 6, 16, 9, 3);
+  drawRoundedRect(ctx, p.lFootX - 7, p.lFootY - 6, 15, 9, 3);
+
+  // Box head
+  drawBoxHead(ctx, p.bodyX + p.lean * 18, p.bodyY - 26, arch, p.headTilt + p.lean * 0.4);
+
+  // Front arm & fist
+  drawLimb(ctx, p.bodyX + 6, p.bodyY - 4, p.fHandX, p.fHandY, limbW - 1, suit);
+  ctx.fillStyle = '#E8BE9A';
+  ctx.strokeStyle = '#11161F';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(p.fHandX, p.fHandY, arch === 'heavy' ? 8 : 6.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  drawAura(ctx, p);
   ctx.restore();
 }
 
 export function buildSpriteAtlas() {
-  const cellW = 256;
-  const cellH = 256;
-  const cols = 6;
-  const rows = 6;
-  const atlas = document.createElement('canvas');
-  atlas.width = cellW * cols;
-  atlas.height = cellH * rows;
-  const atlasCtx = atlas.getContext('2d');
+  const canvas = document.createElement('canvas');
+  canvas.width = ATLAS_COLS * CELL_W;
+  canvas.height = ATLAS_ROWS * CELL_H;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-  const map = new Map();
-  let count = 0;
+  // 1. Fill entire sheet with pure flat magenta (#FF00FF)
+  ctx.fillStyle = '#FF00FF';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  for (const archetype of SPRITE_BUDGET.archetypes) {
-    for (const move of SPRITE_BUDGET.moves) {
-      for (let frame = 0; frame < SPRITE_BUDGET.framesPerMove; frame++) {
-        if (count >= SPRITE_BUDGET.total) break;
-        const spriteCanvas = document.createElement('canvas');
-        spriteCanvas.width = cellW;
-        spriteCanvas.height = cellH;
-        const sctx = spriteCanvas.getContext('2d');
-        drawBoxHeadCharacter(sctx, { archetype, move, frame, w: cellW, h: cellH });
-        // Cut flat magenta (#FF00FF) to alpha transparency in code
-        stripMagentaToAlpha(spriteCanvas);
-
-        const col = count % cols;
-        const row = Math.floor(count / cols);
-        atlasCtx.drawImage(spriteCanvas, col * cellW, row * cellH);
-
-        map.set(`${archetype}:${move}:${frame}`, {
-          u0: col / cols,
-          v0: row / rows,
-          u1: (col + 1) / cols,
-          v1: (row + 1) / rows,
-          index: count,
-        });
-        count++;
+  // 2. Draw all 36 sprites (3 archetypes x 3 moves x 4 frames)
+  for (let r = 0; r < ATLAS_ROWS; r++) {
+    for (let m = 0; m < MOVES.length; m++) {
+      for (let f = 0; f < 4; f++) {
+        const col = m * 4 + f;
+        drawFighterCell(ctx, col * CELL_W, r * CELL_H, ARCHETYPES[r], MOVES[m], f);
       }
     }
   }
 
+  // 3. Cut flat magenta (#FF00FF) to alpha = 0 in code via getImageData
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const d = img.data;
+  let keyedPixels = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i];
+    const g = d[i + 1];
+    const b = d[i + 2];
+    if (r > 215 && b > 215 && g < 65) {
+      d[i + 3] = 0;
+      keyedPixels++;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
   return {
-    canvas: atlas,
-    map,
-    spriteCount: count,
+    canvas,
+    cols: ATLAS_COLS,
+    rows: ATLAS_ROWS,
+    spriteCount: SPRITE_COUNT,
+    keyedPixels,
   };
 }
 
-export function makePortraitDataUrl(rosterIndex) {
-  const fighter = ROSTER[rosterIndex % ROSTER.length];
-  const c = document.createElement('canvas');
-  c.width = 96;
-  c.height = 96;
-  const ctx = c.getContext('2d');
-
-  ctx.fillStyle = '#121828';
-  ctx.fillRect(0, 0, 96, 96);
-
-  // Diagonal neon accent
-  ctx.fillStyle = fighter.palette.accent;
-  ctx.globalAlpha = 0.28;
-  ctx.beginPath();
-  ctx.moveTo(0, 96);
-  ctx.lineTo(96, 20);
-  ctx.lineTo(96, 96);
-  ctx.closePath();
-  ctx.fill();
-  ctx.globalAlpha = 1;
-
-  // Shoulders
-  ctx.fillStyle = fighter.palette.outfit;
-  ctx.strokeStyle = '#090D14';
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.roundRect(14, 66, 68, 34, 10);
-  ctx.fill();
-  ctx.stroke();
-
-  // Tie / stripe
-  ctx.fillStyle = fighter.palette.accent;
-  ctx.fillRect(44, 68, 8, 28);
-
-  // Box head
-  ctx.fillStyle = fighter.palette.box;
-  ctx.fillRect(22, 14, 52, 50);
-  ctx.strokeRect(22, 14, 52, 50);
-
-  ctx.fillStyle = fighter.palette.boxDark;
-  ctx.fillRect(22, 14, 12, 50);
-  ctx.strokeRect(22, 14, 12, 50);
-
-  // Eyes & smile
-  ctx.fillStyle = '#090D14';
-  ctx.beginPath();
-  ctx.arc(44, 34, 3.5, 0, Math.PI * 2);
-  ctx.arc(60, 34, 3.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(52, 43, 8, 0.15 * Math.PI, 0.85 * Math.PI);
-  ctx.stroke();
-
-  return c.toDataURL();
+export function getSpriteCell(archetype, moveId, moveFrame) {
+  const row = Math.max(0, ARCHETYPES.indexOf(archetype));
+  const mIdx = Math.max(0, MOVES.indexOf(moveId || 'light'));
+  const fIdx = Math.max(0, Math.min(3, moveFrame || 0));
+  return { col: mIdx * 4 + fIdx, row };
 }
